@@ -19,7 +19,7 @@ function decodeDoc(fields?: Record<string, FirestoreValue>): Record<string, unkn
   if (!fields) return {};
   const result: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(fields)) {
-    if (key === 'ownerId') continue; // Do not leak internal ownerId publicly
+    if (key === 'ownerId') continue;
     if (val.stringValue !== undefined) result[key] = val.stringValue;
     else if (val.integerValue !== undefined) result[key] = Number(val.integerValue);
     else if (val.doubleValue !== undefined) result[key] = val.doubleValue;
@@ -38,7 +38,7 @@ export async function GET() {
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
 
   try {
-    const [settingsRes, itemsRes] = await Promise.all([
+    const [settingsRes, entriesRes, menusRes] = await Promise.all([
       fetch(`${baseUrl}/public_settings/main?key=${apiKey}`, { cache: 'no-store' }),
       fetch(`${baseUrl}:runQuery?key=${apiKey}`, {
         method: 'POST',
@@ -46,7 +46,7 @@ export async function GET() {
         cache: 'no-store',
         body: JSON.stringify({
           structuredQuery: {
-            from: [{ collectionId: 'items' }],
+            from: [{ collectionId: 'content_entries' }],
             where: {
               fieldFilter: {
                 field: { fieldPath: 'status' },
@@ -54,7 +54,25 @@ export async function GET() {
                 value: { stringValue: 'published' },
               },
             },
-            limit: 50,
+            limit: 100,
+          },
+        }),
+      }),
+      fetch(`${baseUrl}:runQuery?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'nav_menus' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'visible' },
+                op: 'EQUAL',
+                value: { booleanValue: true },
+              },
+            },
+            limit: 30,
           },
         }),
       }),
@@ -66,24 +84,39 @@ export async function GET() {
       site = decodeDoc(settingsJson.fields);
     }
 
-    const items: Record<string, unknown>[] = [];
-    if (itemsRes.ok) {
-      const rows = (await itemsRes.json()) as Array<{
+    const entries: Array<Record<string, unknown> & { id: string }> = [];
+    if (entriesRes.ok) {
+      const rows = (await entriesRes.json()) as Array<{
         document?: { name: string; fields?: Record<string, FirestoreValue> };
       }>;
       for (const row of rows) {
         if (row.document) {
           const id = row.document.name.split('/').pop() ?? '';
-          items.push({ id, ...decodeDoc(row.document.fields) });
+          entries.push({ id, ...decodeDoc(row.document.fields) });
         }
       }
+    }
+
+    const menus: Array<Record<string, unknown> & { id: string }> = [];
+    if (menusRes.ok) {
+      const rows = (await menusRes.json()) as Array<{
+        document?: { name: string; fields?: Record<string, FirestoreValue> };
+      }>;
+      for (const row of rows) {
+        if (row.document) {
+          const id = row.document.name.split('/').pop() ?? '';
+          menus.push({ id, ...decodeDoc(row.document.fields) });
+        }
+      }
+      menus.sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
     }
 
     return NextResponse.json(
       {
         site,
-        items,
-        count: items.length,
+        menus,
+        entries,
+        count: entries.length,
         fetchedAt: new Date().toISOString(),
       },
       { status: 200, headers: CORS_HEADERS }
@@ -91,7 +124,7 @@ export async function GET() {
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'Failed to fetch public site payload',
+        error: 'Failed to fetch public CMS payload',
         detail: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500, headers: CORS_HEADERS }

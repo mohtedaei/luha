@@ -1,15 +1,10 @@
 export type AdminRole = 'super_admin' | 'editor' | 'viewer';
-export type ItemType = 'product' | 'service' | 'article';
-export type ItemStatus = 'published' | 'draft' | 'archived';
-export type OrderStatus = 'pending' | 'processing' | 'completed' | 'cancelled';
+export type ContentEntryKind = 'platform' | 'author' | 'publication' | 'lesson' | 'media';
+export type ContentStatus = 'published' | 'draft' | 'archived';
+export type MenuLocation = 'header' | 'footer';
 export type InquiryStatus = 'unread' | 'replied' | 'archived';
-export type CustomerSegment = 'vip' | 'regular' | 'lead';
-export type CustomerStatus = 'active' | 'blocked';
-export type IntegrationPermission =
-  | 'read:items'
-  | 'read:settings'
-  | 'write:orders'
-  | 'write:inquiries';
+export type AuditActionType = 'login' | 'create' | 'update' | 'delete' | 'cache_purge';
+export type IntegrationPermission = 'read:content' | 'read:menus' | 'read:settings';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'mohtedaei@gmail.com';
 
@@ -20,16 +15,17 @@ export const BLUEPRINT_LIMITS = {
   displayName: { min: 1, max: 120 },
   title: { min: 1, max: 160 },
   slug: { min: 1, max: 160, pattern: /^[a-z0-9\-]+$/ },
+  subtitle: { min: 0, max: 200 },
   category: { min: 1, max: 80 },
-  currency: { min: 1, max: 10 },
-  description: { min: 0, max: 2000 },
+  externalUrl: { min: 0, max: 500 },
   imageKey: { min: 0, max: 120 },
-  orderNumber: { min: 3, max: 40, pattern: /^[A-Z0-9\-]+$/ },
-  customerPhone: { min: 0, max: 40 },
-  notes: { min: 0, max: 1000 },
+  summary: { min: 0, max: 2000 },
+  menuLabel: { min: 1, max: 80 },
+  menuHref: { min: 1, max: 300 },
   subject: { min: 1, max: 200 },
   message: { min: 1, max: 2000 },
   adminReply: { min: 0, max: 2000 },
+  auditDetails: { min: 0, max: 400 },
   siteName: { min: 1, max: 120 },
   siteTagline: { min: 0, max: 240 },
   heroTitle: { min: 0, max: 200 },
@@ -51,35 +47,30 @@ export interface AdminProfile {
   updatedAt?: unknown;
 }
 
-export interface CatalogItem {
+export interface ContentEntry {
   id: string;
+  entryKind: ContentEntryKind;
   title: string;
   slug: string;
-  itemType: ItemType;
+  subtitle: string;
   category: string;
-  price: number;
-  currency: string;
-  stock: number;
-  status: ItemStatus;
-  description: string;
+  externalUrl: string;
   imageKey: string;
+  status: ContentStatus;
   featured: boolean;
+  summary: string;
   ownerId: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
-export interface OrderRecord {
+export interface NavMenuItem {
   id: string;
-  orderNumber: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  itemTitle: string;
-  amount: number;
-  currency: string;
-  status: OrderStatus;
-  notes: string;
+  label: string;
+  href: string;
+  location: MenuLocation;
+  sortOrder: number;
+  visible: boolean;
   ownerId: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -98,17 +89,15 @@ export interface ContactInquiry {
   updatedAt?: unknown;
 }
 
-export interface SiteCustomer {
+export interface AuditLogEntry {
   id: string;
-  fullName: string;
-  email: string;
-  segment: CustomerSegment;
-  status: CustomerStatus;
-  ordersCount: number;
-  totalSpent: number;
+  actionType: AuditActionType;
+  targetSection: string;
+  title: string;
+  details: string;
+  actorEmail: string;
   ownerId: string;
   createdAt?: unknown;
-  updatedAt?: unknown;
 }
 
 export interface PublicSiteSettings {
@@ -116,8 +105,9 @@ export interface PublicSiteSettings {
   siteTagline: string;
   heroTitle: string;
   heroSubtitle: string;
-  currency: string;
   websiteUrl: string;
+  cacheVersion: number;
+  visitsCount: number;
   maintenanceMode: boolean;
   ownerId: string;
   updatedAt?: unknown;
@@ -126,7 +116,7 @@ export interface PublicSiteSettings {
 export interface PrivateSiteSettings {
   supportEmail: string;
   alertEmail: string;
-  orderNotifications: boolean;
+  inquiryNotifications: boolean;
   ownerId: string;
   updatedAt?: unknown;
 }
@@ -146,13 +136,17 @@ export interface ApiIntegration {
 
 export type DashboardSection =
   | 'overview'
-  | 'items'
-  | 'orders'
+  | 'menus'
+  | 'appearance'
+  | 'platforms'
+  | 'authors'
+  | 'publications'
+  | 'lessons'
+  | 'media'
   | 'inquiries'
-  | 'customers'
+  | 'audit'
   | 'integrations'
-  | 'team'
-  | 'settings';
+  | 'team';
 
 export function clampString(val: string, max: number): string {
   return val.trim().slice(0, max);
@@ -165,26 +159,18 @@ export function sanitizeSlug(val: string): string {
     .replace(/[^a-z0-9\-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
-  return (cleaned || `item-${Date.now().toString(36)}`).slice(0, BLUEPRINT_LIMITS.slug.max);
-}
-
-export function sanitizeOrderNumber(val: string): string {
-  const cleaned = val
-    .toUpperCase()
-    .trim()
-    .replace(/[^A-Z0-9\-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return (cleaned.length >= 3 ? cleaned : `ORD-${Date.now().toString(36).toUpperCase()}`).slice(
-    0,
-    BLUEPRINT_LIMITS.orderNumber.max
-  );
+  return (cleaned || `entry-${Date.now().toString(36)}`).slice(0, BLUEPRINT_LIMITS.slug.max);
 }
 
 export function formatTimestamp(ts: unknown): string {
   if (!ts) return '—';
   let date: Date | null = null;
-  if (typeof ts === 'object' && ts !== null && 'toDate' in ts && typeof (ts as { toDate: () => Date }).toDate === 'function') {
+  if (
+    typeof ts === 'object' &&
+    ts !== null &&
+    'toDate' in ts &&
+    typeof (ts as { toDate: () => Date }).toDate === 'function'
+  ) {
     date = (ts as { toDate: () => Date }).toDate();
   } else if (typeof ts === 'string' || typeof ts === 'number') {
     date = new Date(ts);
@@ -195,4 +181,28 @@ export function formatTimestamp(ts: unknown): string {
     month: 'short',
     day: 'numeric',
   }).format(date);
+}
+
+export function formatRelativeTime(ts: unknown): string {
+  if (!ts) return 'الآن';
+  let date: Date | null = null;
+  if (
+    typeof ts === 'object' &&
+    ts !== null &&
+    'toDate' in ts &&
+    typeof (ts as { toDate: () => Date }).toDate === 'function'
+  ) {
+    date = (ts as { toDate: () => Date }).toDate();
+  } else if (typeof ts === 'string' || typeof ts === 'number') {
+    date = new Date(ts);
+  }
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  const diffMs = Date.now() - date.getTime();
+  const mins = Math.max(0, Math.floor(diffMs / 60000));
+  if (mins < 1) return 'الآن';
+  if (mins < 60) return `منذ ${mins} دقيقة`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `منذ ${hours} ساعة`;
+  const days = Math.floor(hours / 24);
+  return `منذ ${days} يوم`;
 }

@@ -5,6 +5,7 @@ import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from '
 import { Plus, Search, Trash2, X } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { handleFirestoreError, OperationType } from '@/lib/firestoreErrors';
+import { recordAuditLog } from '@/lib/auditLogger';
 import {
   BLUEPRINT_LIMITS,
   ContactInquiry,
@@ -18,6 +19,7 @@ interface InquiriesSectionProps {
   inquiries: ContactInquiry[];
   loading: boolean;
   uid: string;
+  actorEmail: string;
   canWrite: boolean;
   isSuperAdmin: boolean;
   onRefresh: () => Promise<void>;
@@ -27,6 +29,7 @@ export function InquiriesSection({
   inquiries,
   loading,
   uid,
+  actorEmail,
   canWrite,
   isSuperAdmin,
   onRefresh,
@@ -75,6 +78,14 @@ export function InquiriesSection({
         adminReply: clampString(replyDraft, BLUEPRINT_LIMITS.adminReply.max),
         updatedAt: serverTimestamp(),
       });
+      await recordAuditLog({
+        actionType: 'update',
+        targetSection: 'الرسائل والاستفسارات',
+        title: `معالجة استفسار: ${activeInquiry.subject}`,
+        details: `الرد على رسالة ${activeInquiry.senderName}`,
+        actorEmail,
+        ownerId: uid,
+      });
       setActiveInquiry(null);
       await onRefresh();
     } catch (err) {
@@ -106,6 +117,14 @@ export function InquiriesSection({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      await recordAuditLog({
+        actionType: 'create',
+        targetSection: 'الرسائل والاستفسارات',
+        title: subject,
+        details: `تسجيل رسالة واردة من ${senderName}`,
+        actorEmail,
+        ownerId: uid,
+      });
       setCreateOpen(false);
       setNewInq({ senderName: '', senderEmail: '', subject: '', message: '' });
       await onRefresh();
@@ -120,6 +139,14 @@ export function InquiriesSection({
     if (!isSuperAdmin) return;
     try {
       await deleteDoc(doc(db, 'inquiries', inq.id));
+      await recordAuditLog({
+        actionType: 'delete',
+        targetSection: 'الرسائل والاستفسارات',
+        title: inq.subject,
+        details: `حذف رسالة من ${inq.senderName}`,
+        actorEmail,
+        ownerId: uid,
+      });
       await onRefresh();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `inquiries/${inq.id}`);
@@ -128,7 +155,7 @@ export function InquiriesSection({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4 border border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-64">
             <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -137,11 +164,11 @@ export function InquiriesSection({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="بحث في المرسلين أو الموضوع..."
-              className="w-full border border-slate-300 bg-white py-2 pr-9 pl-3 text-sm text-slate-900 outline-none focus:border-teal-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-9 pl-3 text-sm text-slate-900 outline-none focus:border-[#0B3B35] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 dark:bg-slate-800">
+          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
             {(
               [
                 { id: 'all', label: 'الكل' },
@@ -154,7 +181,7 @@ export function InquiriesSection({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   filter === tab.id
                     ? 'bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -170,10 +197,10 @@ export function InquiriesSection({
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-2 bg-teal-700 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-teal-800 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0B3B35] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#092E29] whitespace-nowrap shrink-0"
           >
             <Plus className="h-4 w-4" />
-            تسجيل رسالة عميل
+            تسجيل استفسار وارد
           </button>
         )}
       </div>
@@ -183,12 +210,12 @@ export function InquiriesSection({
       ) : filtered.length === 0 ? (
         <EmptyState
           title="لا توجد رسائل مطابقة"
-          description="ستظهر هنا رسائل نموذج التواصل وطلبات عروض الأسعار الواردة من زوار موقعك."
+          description="ستظهر هنا رسائل نموذج التواصل والاستفسارات العلمية الواردة من زوار موقعك."
           actionLabel={canWrite ? 'تسجيل استفسار' : undefined}
           onAction={canWrite ? () => setCreateOpen(true) : undefined}
         />
       ) : (
-        <div className="divide-y divide-slate-200 border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+        <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           {filtered.map((inq) => (
             <div key={inq.id} className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-start">
               <div className="min-w-0 flex-1">
@@ -207,7 +234,7 @@ export function InquiriesSection({
                 </p>
                 {inq.adminReply && (
                   <div className="mt-3 border-t border-slate-200 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
-                    <span className="font-semibold text-teal-700 dark:text-teal-400">رد الإدارة: </span>
+                    <span className="font-semibold text-[#0B3B35] dark:text-emerald-400">رد الإدارة: </span>
                     {inq.adminReply}
                   </div>
                 )}
@@ -216,7 +243,7 @@ export function InquiriesSection({
                 <button
                   type="button"
                   onClick={() => openReply(inq)}
-                  className="border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap"
+                  className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap"
                 >
                   {inq.adminReply ? 'تعديل الرد' : 'كتابة رد'}
                 </button>
@@ -238,7 +265,7 @@ export function InquiriesSection({
 
       {activeInquiry && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 الرد على: {activeInquiry.senderName}
@@ -263,7 +290,7 @@ export function InquiriesSection({
                   disabled={!canWrite}
                   value={statusDraft}
                   onChange={(e) => setStatusDraft(e.target.value as InquiryStatus)}
-                  className="w-full border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                 >
                   <option value="unread">جديد</option>
                   <option value="replied">تم الرد</option>
@@ -280,14 +307,14 @@ export function InquiriesSection({
                   maxLength={BLUEPRINT_LIMITS.adminReply.max}
                   value={replyDraft}
                   onChange={(e) => setReplyDraft(e.target.value)}
-                  className="w-full border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
               <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setActiveInquiry(null)}
-                  className="border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
                 >
                   إغلاق
                 </button>
@@ -295,7 +322,7 @@ export function InquiriesSection({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="bg-teal-700 px-5 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+                    className="rounded-xl bg-[#0B3B35] px-5 py-2 text-xs font-semibold text-white hover:bg-[#092E29] disabled:opacity-60"
                   >
                     {saving ? 'جاري الحفظ...' : 'حفظ الرد'}
                   </button>
@@ -308,7 +335,7 @@ export function InquiriesSection({
 
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">تسجيل رسالة واردة</h2>
               <button
@@ -330,7 +357,7 @@ export function InquiriesSection({
                     required
                     value={newInq.senderName}
                     onChange={(e) => setNewInq({ ...newInq, senderName: e.target.value })}
-                    className="w-full border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
                 <div>
@@ -343,7 +370,7 @@ export function InquiriesSection({
                     dir="ltr"
                     value={newInq.senderEmail}
                     onChange={(e) => setNewInq({ ...newInq, senderEmail: e.target.value })}
-                    className="w-full border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-950"
                   />
                 </div>
               </div>
@@ -356,7 +383,7 @@ export function InquiriesSection({
                   required
                   value={newInq.subject}
                   onChange={(e) => setNewInq({ ...newInq, subject: e.target.value })}
-                  className="w-full border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
               <div>
@@ -368,21 +395,21 @@ export function InquiriesSection({
                   required
                   value={newInq.message}
                   onChange={(e) => setNewInq({ ...newInq, message: e.target.value })}
-                  className="w-full border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
               <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="bg-teal-700 px-5 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+                  className="rounded-xl bg-[#0B3B35] px-5 py-2 text-xs font-semibold text-white hover:bg-[#092E29] disabled:opacity-60"
                 >
                   {saving ? 'جاري الحفظ...' : 'حفظ الرسالة'}
                 </button>

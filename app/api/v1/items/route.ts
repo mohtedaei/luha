@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   const { projectId, firestoreDatabaseId, apiKey } = firebaseConfig;
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${firestoreDatabaseId}/documents`;
 
-  const typeFilter = req.nextUrl.searchParams.get('type');
+  const kindFilter = req.nextUrl.searchParams.get('kind');
   const categoryFilter = req.nextUrl.searchParams.get('category');
 
   try {
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       cache: 'no-store',
       body: JSON.stringify({
         structuredQuery: {
-          from: [{ collectionId: 'items' }],
+          from: [{ collectionId: 'content_entries' }],
           where: {
             fieldFilter: {
               field: { fieldPath: 'status' },
@@ -55,14 +55,14 @@ export async function GET(req: NextRequest) {
               value: { stringValue: 'published' },
             },
           },
-          limit: 50,
+          limit: 100,
         },
       }),
     });
 
     if (!res.ok) {
       return NextResponse.json(
-        { error: 'Unable to query published items' },
+        { error: 'Unable to query published entries' },
         { status: res.status, headers: CORS_HEADERS }
       );
     }
@@ -71,24 +71,24 @@ export async function GET(req: NextRequest) {
       document?: { name: string; fields?: Record<string, FirestoreValue> };
     }>;
 
-    let items: Array<Record<string, unknown> & { id: string }> = rows
+    let entries: Array<Record<string, unknown> & { id: string }> = rows
       .filter((r) => Boolean(r.document))
       .map((r) => {
         const id = r.document!.name.split('/').pop() ?? '';
         return { id, ...decodeDoc(r.document!.fields) };
       });
 
-    if (typeFilter) {
-      items = items.filter((item) => item.itemType === typeFilter);
+    if (kindFilter) {
+      entries = entries.filter((e) => e.entryKind === kindFilter);
     }
     if (categoryFilter) {
-      items = items.filter((item) => item.category === categoryFilter);
+      entries = entries.filter((e) => e.category === categoryFilter);
     }
 
     return NextResponse.json(
       {
-        items,
-        count: items.length,
+        entries,
+        count: entries.length,
         fetchedAt: new Date().toISOString(),
       },
       { status: 200, headers: CORS_HEADERS }
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'Failed to fetch published items',
+        error: 'Failed to fetch published entries',
         detail: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500, headers: CORS_HEADERS }

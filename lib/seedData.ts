@@ -4,183 +4,198 @@ import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreErrors';
 
-export async function seedSampleDashboardData(uid: string): Promise<'seeded' | 'already_seeded'> {
-  const sentinelRef = doc(db, 'meta', 'seed_status');
+export async function seedSampleDashboardData(
+  uid: string,
+  actorEmail: string
+): Promise<'seeded' | 'already_seeded'> {
+  const sentinelRef = doc(db, 'meta', 'cms_seed_v2');
   try {
     const existing = await getDoc(sentinelRef);
     if (existing.exists() && existing.data()?.seeded === true) {
       return 'already_seeded';
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'meta/seed_status');
+    handleFirestoreError(err, OperationType.GET, 'meta/cms_seed_v2');
   }
 
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
-  // 1. Public & Private Settings
+  // 1. Public & Private Settings (No currency/prices)
   batch.set(doc(db, 'public_settings', 'main'), {
-    siteName: 'منصة أفق للأجهزة والحلول الذكية',
-    siteTagline: 'تجهيزات مكتبية وتقنية بمعايير هندسية دقيقة',
-    heroTitle: 'أدوات عمل مصممة للإنجاز اليومي',
-    heroSubtitle: 'مجموعة مختارة من الأجهزة الصوتية ولوحات المفاتيح والعدسات الاحترافية مع شحن مباشر وضمان شامل.',
-    currency: 'SAR',
+    siteName: 'بوابة المحتوى والمعرفة',
+    siteTagline: 'منصة شاملة لإدارة المقالات والكتب والدروس والمحاضرين',
+    heroTitle: 'مكتبة رقمية وبوابة دروس متكاملة',
+    heroSubtitle: 'تصفح أحدث الإصدارات والكتب المحققة والسلاسل العلمية المنظمة في مكان واحد.',
     websiteUrl: 'https://my-frontend-site.example.com',
+    cacheVersion: 1,
+    visitsCount: 313,
     maintenanceMode: false,
     ownerId: uid,
     updatedAt: now,
   });
 
   batch.set(doc(db, 'private_settings', 'main'), {
-    supportEmail: 'support@ofoq-store.example.com',
-    alertEmail: 'ops@ofoq-store.example.com',
-    orderNotifications: true,
+    supportEmail: 'editorial@knowledge-portal.example.com',
+    alertEmail: 'admin@knowledge-portal.example.com',
+    inquiryNotifications: true,
     ownerId: uid,
     updatedAt: now,
   });
 
-  // 2. Catalog Items (4 items: 3 products with crisp studio assets + 1 service)
-  const sampleItems = [
+  // 2. Navigation Menus
+  const sampleMenus = [
+    { id: 'menu_home', label: 'الرئيسية', href: '#hero', location: 'header', sortOrder: 1 },
+    { id: 'menu_platforms', label: 'المنصات والأقسام', href: '#platforms', location: 'header', sortOrder: 2 },
+    { id: 'menu_books', label: 'الكتب والمؤلفات', href: '#publications', location: 'header', sortOrder: 3 },
+    { id: 'menu_lessons', label: 'الدروس العلمية', href: '#lessons', location: 'header', sortOrder: 4 },
+  ];
+
+  for (const menu of sampleMenus) {
+    batch.set(doc(db, 'nav_menus', menu.id), {
+      label: menu.label,
+      href: menu.href,
+      location: menu.location,
+      sortOrder: menu.sortOrder,
+      visible: true,
+      ownerId: uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  // 3. Content Entries across platforms, authors, publications, lessons, media
+  const sampleEntries = [
     {
-      id: 'item_audio_studio',
-      title: 'مكبر صوت مكتبي ألومنيوم لاسلكي',
-      slug: 'wireless-aluminum-speaker',
-      itemType: 'product',
-      category: 'صوتيات',
-      price: 1290,
-      currency: 'SAR',
-      stock: 24,
-      status: 'published',
-      description: 'مكبر صوت مكتبي مصنوع من الألومنيوم المؤكسد الأسود مع معالجة صوتية متوازنة واتصال لاسلكي منخفض الكمون.',
-      imageKey: 'audio',
-      featured: true,
-    },
-    {
-      id: 'item_titanium_keyboard',
-      title: 'لوحة مفاتيح ميكانيكية تيتانيوم',
-      slug: 'titanium-mechanical-keyboard',
-      itemType: 'product',
-      category: 'تجهيزات المكتب',
-      price: 940,
-      currency: 'SAR',
-      stock: 15,
-      status: 'published',
-      description: 'هيكل من التيتانيوم المصقول بدقة عالية مع مفاتيح هادئة وإضاءة خلفية متدرجة ومفرش جلد طبيعي.',
-      imageKey: 'workspace',
-      featured: true,
-    },
-    {
-      id: 'item_prime_lens',
-      title: 'عدسة تصوير احترافية 35 ملم F1.4',
-      slug: 'prime-camera-lens-35mm',
-      itemType: 'product',
-      category: 'تصوير وبصريات',
-      price: 3450,
-      currency: 'SAR',
-      stock: 7,
-      status: 'published',
-      description: 'عدسة بصرية سريعة بفتحة F1.4 وهيكل معدني مدمج مقاومة للغبار والرطوبة لتصوير الاستوديو والوثائقي.',
-      imageKey: 'optics',
-      featured: false,
-    },
-    {
-      id: 'item_studio_setup',
-      title: 'باقة تهيئة استوديو البث والإنتاج',
-      slug: 'studio-setup-consultation',
-      itemType: 'service',
-      category: 'خدمات استشارية',
-      price: 1800,
-      currency: 'SAR',
-      stock: 10,
-      status: 'draft',
-      description: 'خدمة ميدانية متكاملة لمعايرة الصوت والإضاءة وربط المعدات داخل مقرات الشركات وصناع المحتوى.',
+      id: 'ent_plat_fiqh',
+      entryKind: 'platform',
+      title: 'منصة الفقه والأصول',
+      slug: 'fiqh-principles-platform',
+      subtitle: 'أرشيف المتون والشروح الفقهية المصنفة',
+      category: 'منصات الكتب',
+      externalUrl: '',
       imageKey: 'none',
+      status: 'published',
+      featured: true,
+      summary: 'منصة معرفية متخصصة تضم أمهات المصادر الفقهية مع فهرسة موضوعية دقيقة.',
+    },
+    {
+      id: 'ent_plat_thought',
+      entryKind: 'platform',
+      title: 'منصة الفكر والمنطق',
+      slug: 'thought-and-logic',
+      subtitle: 'دراسات وأبحاث في الفلسفة الإسلامية والمنطق',
+      category: 'منصات الكتب',
+      externalUrl: '',
+      imageKey: 'none',
+      status: 'published',
       featured: false,
+      summary: 'تجمع الكتب والمقالات التحليلية في علم الكلام والمنطق والفكر المعاصر.',
+    },
+    {
+      id: 'ent_auth_1',
+      entryKind: 'author',
+      title: 'الشيخ د. عبد الله الحسيني',
+      slug: 'sheikh-abdullah-husseini',
+      subtitle: 'أستاذ الفقه والأصول — كلية الدراسات العليا',
+      category: 'العلماء والمحاضرون',
+      externalUrl: '',
+      imageKey: 'none',
+      status: 'published',
+      featured: true,
+      summary: 'باحث ومحاضر في أصول الفقه المقارن وله عدة مؤلفات محققة وسلاسل صوتية.',
+    },
+    {
+      id: 'ent_auth_2',
+      entryKind: 'author',
+      title: 'أ. د. ناصر الدين الموسوي',
+      slug: 'prof-nasser-mousawi',
+      subtitle: 'محقق ومؤرخ للتراث المخطوط',
+      category: 'العلماء والمحاضرون',
+      externalUrl: '',
+      imageKey: 'none',
+      status: 'published',
+      featured: false,
+      summary: 'متخصص في تحقيق المخطوطات التاريخية والأدبية وتوثيق الأسانيد.',
+    },
+    {
+      id: 'ent_pub_1',
+      entryKind: 'publication',
+      title: 'مدخل إلى مناهج البحث التراثي',
+      slug: 'intro-heritage-research',
+      subtitle: 'تأليف: د. عبد الله الحسيني',
+      category: 'أبحاث ومؤلفات',
+      externalUrl: '',
+      imageKey: 'workspace',
+      status: 'published',
+      featured: true,
+      summary: 'كتاب منهجي يشرح قواعد التحقيق والمقابلة بين النسخ الخطية وأساليب التوثيق العلمي.',
+    },
+    {
+      id: 'ent_pub_2',
+      entryKind: 'publication',
+      title: 'قراءة في الرسائل المنطقية الكلاسيكية',
+      slug: 'classical-logic-treatises',
+      subtitle: 'تأليف: أ. د. ناصر الدين الموسوي',
+      category: 'الفكر والمنطق',
+      externalUrl: '',
+      imageKey: 'optics',
+      status: 'published',
+      featured: false,
+      summary: 'دراسة تحليلية لنشأة التصنيف المنطقي وتطور المصطلح العلمي عبر القرون.',
+    },
+    {
+      id: 'ent_les_1',
+      entryKind: 'lesson',
+      title: 'سلسلة شرح أصول الاستنباط — الدرس الأول',
+      slug: 'usul-istinbat-lesson-1',
+      subtitle: 'المحاضر: د. عبد الله الحسيني · 42 دقيقة',
+      category: 'دروس تمهيدية',
+      externalUrl: '',
+      imageKey: 'audio',
+      status: 'published',
+      featured: true,
+      summary: 'الدرس الافتتاحي في مبادئ علم الأصول وتعريف الدليل والحكم الشرعي.',
+    },
+    {
+      id: 'ent_med_1',
+      entryKind: 'media',
+      title: 'صورة غلاف القاعة العلمية',
+      slug: 'study-hall-cover-media',
+      subtitle: 'أصول واجهة القسم الرئيسي',
+      category: 'صور الواجهة',
+      externalUrl: '',
+      imageKey: 'workspace',
+      status: 'published',
+      featured: true,
+      summary: 'ملف بصري بدقة عالية مخصص للبانر الرئيسي للمنصة.',
     },
   ];
 
-  for (const item of sampleItems) {
-    batch.set(doc(db, 'items', item.id), {
-      title: item.title,
-      slug: item.slug,
-      itemType: item.itemType,
-      category: item.category,
-      price: item.price,
-      currency: item.currency,
-      stock: item.stock,
-      status: item.status,
-      description: item.description,
-      imageKey: item.imageKey,
-      featured: item.featured,
+  for (const entry of sampleEntries) {
+    batch.set(doc(db, 'content_entries', entry.id), {
+      entryKind: entry.entryKind,
+      title: entry.title,
+      slug: entry.slug,
+      subtitle: entry.subtitle,
+      category: entry.category,
+      externalUrl: entry.externalUrl,
+      imageKey: entry.imageKey,
+      status: entry.status,
+      featured: entry.featured,
+      summary: entry.summary,
       ownerId: uid,
       createdAt: now,
       updatedAt: now,
     });
   }
 
-  // 3. Orders (3 realistic records)
-  const sampleOrders = [
-    {
-      id: 'ord_2026_1041',
-      orderNumber: 'ORD-2026-1041',
-      customerName: 'سلمان عبد الله الحربي',
-      customerEmail: 'salman.harbi@example.com',
-      customerPhone: '+966501234567',
-      itemTitle: 'مكبر صوت مكتبي ألومنيوم لاسلكي',
-      amount: 1290,
-      currency: 'SAR',
-      status: 'completed',
-      notes: 'تم التسليم عبر شركة الشحن السريع في الرياض.',
-    },
-    {
-      id: 'ord_2026_1042',
-      orderNumber: 'ORD-2026-1042',
-      customerName: 'نورة فهد القحطاني',
-      customerEmail: 'noura.q@example.com',
-      customerPhone: '+966559876543',
-      itemTitle: 'لوحة مفاتيح ميكانيكية تيتانيوم',
-      amount: 940,
-      currency: 'SAR',
-      status: 'processing',
-      notes: 'قيد التغليف والتجهيز في المستودع المركزي.',
-    },
-    {
-      id: 'ord_2026_1043',
-      orderNumber: 'ORD-2026-1043',
-      customerName: 'طارق زياد المنصور',
-      customerEmail: 'tariq.m@example.com',
-      customerPhone: '+966543219876',
-      itemTitle: 'عدسة تصوير احترافية 35 ملم F1.4',
-      amount: 3450,
-      currency: 'SAR',
-      status: 'pending',
-      notes: 'بانتظار تأكيد موعد الاستلام من الفرع.',
-    },
-  ];
-
-  for (const order of sampleOrders) {
-    batch.set(doc(db, 'orders', order.id), {
-      orderNumber: order.orderNumber,
-      customerName: order.customerName,
-      customerEmail: order.customerEmail,
-      customerPhone: order.customerPhone,
-      itemTitle: order.itemTitle,
-      amount: order.amount,
-      currency: order.currency,
-      status: order.status,
-      notes: order.notes,
-      ownerId: uid,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  // 4. Inquiries (2 records)
-  batch.set(doc(db, 'inquiries', 'inq_101'), {
-    senderName: 'مها خالد العتيبي',
-    senderEmail: 'maha.otaibi@example.com',
-    subject: 'طلب عرض سعر لتجهيز 15 محطة عمل',
-    message: 'مرحباً، نرغب في الحصول على عرض سعر رسمي لتوريد 15 لوحة مفاتيح تيتانيوم ومكبرات صوت لمقر شركتنا الجديد.',
+  // 4. Inquiries
+  batch.set(doc(db, 'inquiries', 'inq_cms_1'), {
+    senderName: 'محمود كريم العاملي',
+    senderEmail: 'mahmoud.amili@example.com',
+    subject: 'اقتراح إضافة فهرس موضوعي للمحاضرات الصوتية',
+    message: 'السلام عليكم، نقترح تصنيف المحاضرات حسب المستوى الدراسي لتسهيل وصول الطلبة الجدد.',
     status: 'unread',
     adminReply: '',
     ownerId: uid,
@@ -188,57 +203,30 @@ export async function seedSampleDashboardData(uid: string): Promise<'seeded' | '
     updatedAt: now,
   });
 
-  batch.set(doc(db, 'inquiries', 'inq_102'), {
-    senderName: 'فيصل بدر الدوسري',
-    senderEmail: 'faisal.d@example.com',
-    subject: 'استفسار حول توافق العدسة',
-    message: 'هل تتوفر العدسة بمقاس E-Mount بشكل فوري أم تتطلب حجزاً مسبقاً؟',
-    status: 'replied',
-    adminReply: 'أهلاً فيصل، النسخة المتوفرة حالياً متوافقة مباشرة وجاهزة للشحن خلال 24 ساعة.',
+  // 5. Initial Audit Log
+  batch.set(doc(db, 'audit_logs', 'log_seed_1'), {
+    actionType: 'create',
+    targetSection: 'إدارة المحتوى',
+    title: 'تهيئة البيانات الأساسية للمنصة',
+    details: 'تمت إضافة المنصات والكتّاب والمؤلفات والدروس الأولية.',
+    actorEmail,
     ownerId: uid,
     createdAt: now,
-    updatedAt: now,
   });
 
-  // 5. Customers (2 records)
-  batch.set(doc(db, 'customers', 'cust_101'), {
-    fullName: 'سلمان عبد الله الحربي',
-    email: 'salman.harbi@example.com',
-    segment: 'vip',
-    status: 'active',
-    ordersCount: 4,
-    totalSpent: 5480,
-    ownerId: uid,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  batch.set(doc(db, 'customers', 'cust_102'), {
-    fullName: 'نورة فهد القحطاني',
-    email: 'noura.q@example.com',
-    segment: 'regular',
-    status: 'active',
-    ordersCount: 2,
-    totalSpent: 1880,
-    ownerId: uid,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  // 6. Default API Integration Connection
+  // 6. Default Integration
   batch.set(doc(db, 'integrations', 'int_main_site'), {
-    name: 'الواجهة الأمامية الرئيسية للموقع',
+    name: 'الواجهة الأمامية للموقع (index.htm)',
     originUrl: 'https://my-frontend-site.example.com',
-    keyPrefix: 'pk_live_ofoq98',
-    webhookUrl: 'https://my-frontend-site.example.com/api/revalidate',
-    permissions: ['read:items', 'read:settings'],
+    keyPrefix: 'pk_live_cms98',
+    webhookUrl: '',
+    permissions: ['read:content', 'read:menus', 'read:settings'],
     active: true,
     ownerId: uid,
     createdAt: now,
     updatedAt: now,
   });
 
-  // 7. Sentinel doc
   batch.set(sentinelRef, {
     seeded: true,
     seededBy: uid,
