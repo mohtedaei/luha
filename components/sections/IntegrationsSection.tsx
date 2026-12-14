@@ -2,10 +2,21 @@
 
 import React, { useState, useSyncExternalStore } from 'react';
 import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { Check, Copy, Download, ExternalLink, Play, Plus, Trash2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { handleFirestoreError, OperationType } from '@/lib/firestoreErrors';
 import { recordAuditLog } from '@/lib/auditLogger';
+import { buildStandaloneDashboardHtml, buildStandaloneSiteHtml } from '@/lib/standaloneExports';
 import {
   ApiIntegration,
   BLUEPRINT_LIMITS,
@@ -25,6 +36,18 @@ interface IntegrationsSectionProps {
 }
 
 const emptySubscribe = () => () => {};
+
+function triggerHtmlDownload(filename: string, htmlContent: string) {
+  const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
 export function IntegrationsSection({
   integrations,
@@ -67,70 +90,12 @@ export function IntegrationsSection({
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const downloadExternalIndexHtm = () => {
-    const htmlContent = `<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>الواجهة الأمامية المرتبطة بلوحة الإدارة</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #f8fafc; color: #0f172a; line-height: 1.65; }
-    .container { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
-    header { background: #0c3b35; color: #ffffff; padding: 16px 0; }
-    .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
-    .brand { font-size: 18px; font-weight: 700; }
-    .nav-links { display: flex; gap: 20px; flex-wrap: wrap; }
-    .cms-nav-link { color: #d1fae5; text-decoration: none; font-size: 14px; }
-    .cms-nav-link:hover { color: #e5b84b; }
-    .maintenance { display: none; background: #fef3c7; color: #92400e; border-bottom: 1px solid #fde68a; padding: 10px 24px; font-size: 13px; text-align: center; }
-    .hero { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; margin-top: 28px; padding: 36px 32px; }
-    .hero h1 { margin: 0 0 10px; font-size: 28px; font-weight: 700; color: #0c3b35; }
-    .hero p { margin: 0; color: #475569; max-width: 680px; }
-    .section-title { margin: 32px 0 16px; font-size: 18px; font-weight: 700; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; padding-bottom: 48px; }
-    .cms-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
-    .cms-meta { font-size: 12px; color: #0f766e; font-weight: 600; }
-    .cms-title { margin: 0; font-size: 16px; font-weight: 700; }
-    .cms-subtitle { font-size: 13px; color: #b45309; font-weight: 500; }
-    .cms-desc { margin: 0; font-size: 13px; color: #475569; }
-    .cms-empty { color: #64748b; font-size: 14px; }
-  </style>
-</head>
-<body>
-  <div class="maintenance" data-cms="maintenanceBanner">
-    الموقع حالياً في وضع الصيانة المجدولة.
-  </div>
-  <header>
-    <div class="container header-inner">
-      <div class="brand" data-cms="siteName">جاري التحميل...</div>
-      <nav class="nav-links" data-cms="menus"></nav>
-    </div>
-  </header>
-  <main class="container">
-    <section class="hero" id="hero">
-      <h1 data-cms="heroTitle">جاري الاتصال بلوحة الإدارة...</h1>
-      <p data-cms="heroSubtitle"></p>
-    </section>
-    <h2 class="section-title">المحتوى والمنشورات</h2>
-    <section class="grid" id="publications" data-cms="items">
-      <p class="cms-empty">جاري جلب المحتوى المنشور...</p>
-    </section>
-  </main>
-  <script src="${bridgeUrl}" data-api="${origin}"></script>
-</body>
-</html>
-`;
-    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'index.htm';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const downloadStandaloneSite = (filename: 'index.html' | 'index.htm') => {
+    triggerHtmlDownload(filename, buildStandaloneSiteHtml());
+  };
+
+  const downloadStandaloneDashboard = () => {
+    triggerHtmlDownload('index.html', buildStandaloneDashboardHtml());
   };
 
   const runLiveEndpointTest = async (url: string) => {
@@ -243,10 +208,10 @@ export function IntegrationsSection({
   };
 
   const snippets = {
-    html: `<!-- أضف هذا السطر داخل ملف index.htm الخارجي قبل إغلاق </body> -->
+    html: `<!-- أضف هذا السطر داخل ملف index.html أو index.htm الخارجي قبل إغلاق </body> -->
 <script src="${bridgeUrl}" data-api="${origin}"></script>
 
-<!-- ثم أضف سمات الربط data-cms للعناصر داخل index.htm -->
+<!-- ثم أضف سمات الربط data-cms للعناصر داخل صفحتك -->
 <nav data-cms="menus"></nav>
 <h1 data-cms="heroTitle"></h1>
 <p data-cms="heroSubtitle"></p>
@@ -287,35 +252,63 @@ const snap = await getDocs(q);`,
 
   return (
     <div className="space-y-6">
-      {/* External index.htm & Bridge File */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            ربط ملف <span dir="ltr" className="font-mono">index.htm</span> الخارجي
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-            يمكنك تحميل ملف <span dir="ltr" className="font-mono">index.htm</span> خارجي جاهز للعمل مباشرة أو تضمين ملف الجسر البرمجي{' '}
-            <span dir="ltr" className="font-mono">dashboard-bridge.js</span> داخل ملفك الحالي.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={downloadExternalIndexHtm}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0B3B35] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#092E29] whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" />
-            تحميل ملف index.htm خارجي
-          </button>
+      {/* Standalone External Exports & GitHub Pages 404 Fix */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              ملفات التشغيل المستقلة الخارجية (GitHub Pages / الاستضافة الثابتة)
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              تعمل هذه الملفات مباشرة عبر الاتصال المباشر بـ Firebase Firestore دون الحاجة لخادم Node.js أو استضافة متقدمة.
+            </p>
+          </div>
           <a
-            href="/site/index.htm"
+            href="/site/index.html"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            معاينة /site/index.htm
+            معاينة الصفحة الخارجية
           </a>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={downloadStandaloneDashboard}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0B3B35] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#092E29] whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            تحميل لوحة الإدارة المستقلة (index.html لـ GitHub Pages)
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadStandaloneSite('index.html')}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#E5B84B] px-4 py-2.5 text-xs font-bold text-[#0B3B35] transition-colors hover:bg-[#d8aa3e] whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            تحميل واجهة الموقع (index.html)
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadStandaloneSite('index.htm')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            تحميل واجهة الموقع (index.htm)
+          </button>
+        </div>
+
+        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <div>
+            <strong>ملاحظة هامة لتشغيل GitHub Pages دون خطأ 404:</strong> يتطلب GitHub Pages أن يكون اسم الملف في المجلد الرئيسي للمستودع{' '}
+            <code dir="ltr" className="font-mono font-semibold">index.html</code> (بحرف <code dir="ltr" className="font-mono">l</code> في النهاية) وليس{' '}
+            <code dir="ltr" className="font-mono">index.htm</code>. وعند رفع لوحة الإدارة على نطاق مثل{' '}
+            <code dir="ltr" className="font-mono">mohtedaei.github.io</code>، أضف النطاق إلى قائمة Authorized domains في Firebase Authentication.
+          </div>
         </div>
       </div>
 
@@ -424,7 +417,7 @@ const snap = await getDocs(q);`,
             <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
               {(
                 [
-                  { id: 'html', label: 'index.htm' },
+                  { id: 'html', label: 'index.html' },
                   { id: 'fetch', label: 'Fetch JS' },
                   { id: 'react', label: 'React Hook' },
                   { id: 'firebase', label: 'Firestore SDK' },
@@ -596,7 +589,7 @@ const snap = await getDocs(q);`,
                   type="url"
                   required
                   dir="ltr"
-                  placeholder="https://my-site.com"
+                  placeholder="https://mohtedaei.github.io/luha/"
                   value={form.originUrl}
                   onChange={(e) => setForm({ ...form, originUrl: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-950"
