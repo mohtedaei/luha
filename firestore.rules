@@ -1,0 +1,431 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mohtedaei@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'editor']
+      );
+    }
+
+    function isAdminOrViewer() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'editor', 'viewer']
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidAdminProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['super_admin', 'editor', 'viewer']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'itemType', 'category', 'price', 'currency',
+          'stock', 'status', 'description', 'imageKey', 'featured',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'slug', 'itemType', 'category', 'price', 'currency',
+          'stock', 'status', 'description', 'imageKey', 'featured',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.itemType in ['product', 'service', 'article']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10
+        && data.stock is number && data.stock >= 0 && data.stock <= 1000000
+        && data.status in ['published', 'draft', 'archived']
+        && data.description is string && data.description.size() <= 2000
+        && data.imageKey is string && data.imageKey.size() <= 120
+        && data.featured is bool
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderRecord(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'customerName', 'customerEmail', 'customerPhone',
+          'itemTitle', 'amount', 'currency', 'status', 'notes',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'customerName', 'customerEmail', 'customerPhone',
+          'itemTitle', 'amount', 'currency', 'status', 'notes',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40 && data.orderNumber.matches('^[A-Z0-9\\-]+$')
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 254
+        && data.customerPhone is string && data.customerPhone.size() <= 40
+        && data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 160
+        && data.amount is number && data.amount >= 0 && data.amount <= 1000000
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10
+        && data.status in ['pending', 'processing', 'completed', 'cancelled']
+        && data.notes is string && data.notes.size() <= 1000
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll([
+          'senderName', 'senderEmail', 'subject', 'message',
+          'status', 'adminReply', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderName', 'senderEmail', 'subject', 'message',
+          'status', 'adminReply', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.senderEmail is string && data.senderEmail.size() >= 3 && data.senderEmail.size() <= 254
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.status in ['unread', 'replied', 'archived']
+        && data.adminReply is string && data.adminReply.size() <= 2000
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteCustomer(data) {
+      return data.keys().hasAll([
+          'fullName', 'email', 'segment', 'status',
+          'ordersCount', 'totalSpent', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName', 'email', 'segment', 'status',
+          'ordersCount', 'totalSpent', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.segment in ['vip', 'regular', 'lead']
+        && data.status in ['active', 'blocked']
+        && data.ordersCount is number && data.ordersCount >= 0 && data.ordersCount <= 100000
+        && data.totalSpent is number && data.totalSpent >= 0 && data.totalSpent <= 10000000
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicSettings(data) {
+      return data.keys().hasAll([
+          'siteName', 'siteTagline', 'heroTitle', 'heroSubtitle',
+          'currency', 'websiteUrl', 'maintenanceMode', 'ownerId', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteName', 'siteTagline', 'heroTitle', 'heroSubtitle',
+          'currency', 'websiteUrl', 'maintenanceMode', 'ownerId', 'updatedAt'
+        ])
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
+        && data.siteTagline is string && data.siteTagline.size() <= 240
+        && data.heroTitle is string && data.heroTitle.size() <= 200
+        && data.heroSubtitle is string && data.heroSubtitle.size() <= 400
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10
+        && data.websiteUrl is string && data.websiteUrl.size() <= 300
+        && data.maintenanceMode is bool
+        && isValidId(data.ownerId)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateSettings(data) {
+      return data.keys().hasAll([
+          'supportEmail', 'alertEmail', 'orderNotifications', 'ownerId', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'supportEmail', 'alertEmail', 'orderNotifications', 'ownerId', 'updatedAt'
+        ])
+        && data.supportEmail is string && data.supportEmail.size() >= 3 && data.supportEmail.size() <= 254
+        && data.alertEmail is string && data.alertEmail.size() >= 3 && data.alertEmail.size() <= 254
+        && data.orderNotifications is bool
+        && isValidId(data.ownerId)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApiIntegration(data) {
+      return data.keys().hasAll([
+          'name', 'originUrl', 'keyPrefix', 'webhookUrl',
+          'permissions', 'active', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'originUrl', 'keyPrefix', 'webhookUrl',
+          'permissions', 'active', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.originUrl is string && data.originUrl.size() >= 1 && data.originUrl.size() <= 300
+        && data.keyPrefix is string && data.keyPrefix.size() >= 4 && data.keyPrefix.size() <= 24
+        && data.webhookUrl is string && data.webhookUrl.size() <= 300
+        && data.permissions is list && data.permissions.size() >= 1 && data.permissions.size() <= 5
+        && data.permissions[0] is string && data.permissions[0].size() <= 40
+        && data.permissions.hasOnly(['read:items', 'read:settings', 'write:orders', 'write:inquiries'])
+        && data.active is bool
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeedSentinel(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'seededAt'])
+        && data.seeded is bool
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Rules
+    // -------------------------------------------------------------------------
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdminOrViewer() || (isVerifiedUser() && request.auth.uid == adminUid));
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(adminUid)
+        && isValidAdminProfile(incoming())
+        && incoming().uid == adminUid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isSuperAdmin();
+      allow update: if isValidId(adminUid)
+        && isValidAdminProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'email', 'updatedAt'])
+        && isSuperAdmin();
+      allow delete: if isValidId(adminUid) && isSuperAdmin();
+    }
+
+    match /items/{itemId} {
+      allow get: if isValidId(itemId) && (existing().status == 'published' || isAdminOrViewer());
+      allow list: if existing().status == 'published' || isAdminOrViewer();
+      allow create: if isValidId(itemId)
+        && isVerifiedUser()
+        && isValidCatalogItem(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(itemId)
+        && isVerifiedUser()
+        && isValidCatalogItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'slug', 'itemType', 'category', 'price', 'currency',
+            'stock', 'status', 'description', 'imageKey', 'featured', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isAdminOrViewer();
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidOrderRecord(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidOrderRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          (
+            !(existing().status in ['completed', 'cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          ) ||
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'amount', 'customerPhone', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(orderId) && isSuperAdmin();
+    }
+
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdminOrViewer();
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(inquiryId)
+        && isVerifiedUser()
+        && isValidContactInquiry(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(inquiryId)
+        && isVerifiedUser()
+        && isValidContactInquiry(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if isValidId(inquiryId) && isSuperAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isAdminOrViewer();
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(customerId)
+        && isVerifiedUser()
+        && isValidSiteCustomer(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(customerId)
+        && isVerifiedUser()
+        && isValidSiteCustomer(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'segment', 'status', 'ordersCount', 'totalSpent', 'updatedAt']);
+      allow delete: if isValidId(customerId) && isSuperAdmin();
+    }
+
+    match /public_settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'main' || isAdminOrViewer());
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(settingId)
+        && isVerifiedUser()
+        && isValidPublicSettings(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(settingId)
+        && isVerifiedUser()
+        && isValidPublicSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteName', 'siteTagline', 'heroTitle', 'heroSubtitle',
+          'currency', 'websiteUrl', 'maintenanceMode', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /private_settings/{settingId} {
+      allow get: if isValidId(settingId) && isAdminOrViewer();
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(settingId)
+        && isVerifiedUser()
+        && isValidPrivateSettings(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(settingId)
+        && isVerifiedUser()
+        && isValidPrivateSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'supportEmail', 'alertEmail', 'orderNotifications', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /integrations/{integrationId} {
+      allow get: if isValidId(integrationId) && isAdminOrViewer();
+      allow list: if isAdminOrViewer();
+      allow create: if isValidId(integrationId)
+        && isVerifiedUser()
+        && isValidApiIntegration(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidId(integrationId)
+        && isVerifiedUser()
+        && isValidApiIntegration(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'originUrl', 'webhookUrl', 'permissions', 'active', 'updatedAt']);
+      allow delete: if isValidId(integrationId) && isAdmin();
+    }
+
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isAdminOrViewer();
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && isVerifiedUser()
+        && isValidSeedSentinel(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time
+        && isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
