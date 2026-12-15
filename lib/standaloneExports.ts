@@ -227,7 +227,7 @@ export function buildStandaloneDashboardHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>لوحة الإدارة الذكية | النسخة المستقلة</title>
+  <title>لوحة الإدارة الذكية | إدارة المحتوى والربط البرمجي</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -242,7 +242,13 @@ export function buildStandaloneDashboardHtml(): string {
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      onAuthStateChanged,
+      signInWithPopup,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
     import {
       getFirestore,
       collection,
@@ -252,6 +258,7 @@ export function buildStandaloneDashboardHtml(): string {
       addDoc,
       setDoc,
       deleteDoc,
+      writeBatch,
       query,
       orderBy,
       limit,
@@ -278,27 +285,47 @@ export function buildStandaloneDashboardHtml(): string {
       authReady: false,
       role: null,
       section: "overview",
+      mobileMenu: false,
       entries: [],
       menus: [],
       inquiries: [],
       auditLogs: [],
       settings: null,
       loading: false,
+      signingIn: false,
       authError: "",
       statusMsg: ""
     };
 
-    const SECTIONS = [
-      { id: "overview", label: "الرئيسية والإحصائيات" },
-      { id: "menus", label: "القوائم والنصوص الرئيسية" },
-      { id: "appearance", label: "المظهر والعناصر المميزة" },
-      { id: "platform", label: "الأقسام والمنصات" },
-      { id: "author", label: "الكتّاب والمحاضرون" },
-      { id: "publication", label: "الكتب والمؤلفات" },
-      { id: "lesson", label: "الدروس والدورات" },
-      { id: "media", label: "مكتبة الصور والوسائط" },
-      { id: "inquiries", label: "الرسائل والاستفسارات" },
-      { id: "audit", label: "سجل النشاطات والرقابة" }
+    const NAV_GROUPS = [
+      {
+        heading: "",
+        items: [{ id: "overview", label: "الرئيسية والإحصائيات" }]
+      },
+      {
+        heading: "إدارة القوائم والمظهر",
+        items: [
+          { id: "menus", label: "القوائم والنصوص الرئيسية" },
+          { id: "appearance", label: "المظهر والعناصر المميزة" }
+        ]
+      },
+      {
+        heading: "إدارة المحتوى",
+        items: [
+          { id: "platform", label: "الأقسام والمنصات" },
+          { id: "author", label: "الكتّاب والمحاضرون" },
+          { id: "publication", label: "الكتب والمؤلفات" },
+          { id: "lesson", label: "الدروس والدورات" },
+          { id: "media", label: "مكتبة الصور والوسائط" }
+        ]
+      },
+      {
+        heading: "التواصل والرقابة",
+        items: [
+          { id: "inquiries", label: "الرسائل والاستفسارات" },
+          { id: "audit", label: "سجل النشاطات والرقابة" }
+        ]
+      }
     ];
 
     function esc(s) {
@@ -311,7 +338,12 @@ export function buildStandaloneDashboardHtml(): string {
     }
 
     function slugify(s) {
-      var clean = String(s || "").toLowerCase().trim().replace(/[^a-z0-9\\-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+      var clean = String(s || "")
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\\-]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "");
       return clean || ("entry-" + Date.now().toString(36));
     }
 
@@ -357,6 +389,58 @@ export function buildStandaloneDashboardHtml(): string {
       }
     }
 
+    async function seedDemo() {
+      if (!state.user) return;
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+      batch.set(doc(db, "public_settings", "main"), {
+        siteName: "بوابة المحتوى والمعرفة",
+        siteTagline: "منصة شاملة لإدارة المقالات والكتب والدروس والمحاضرين",
+        heroTitle: "مكتبة رقمية وبوابة دروس متكاملة",
+        heroSubtitle: "تصفح أحدث الإصدارات والكتب المحققة والسلاسل العلمية المنظمة في مكان واحد.",
+        websiteUrl: "",
+        cacheVersion: 1,
+        visitsCount: 313,
+        maintenanceMode: false,
+        ownerId: state.user.uid,
+        updatedAt: now
+      }, { merge: true });
+      batch.set(doc(db, "content_entries", "ent_plat_1"), {
+        entryKind: "platform",
+        title: "منصة الفقه والأصول",
+        slug: "fiqh-principles",
+        subtitle: "أرشيف المتون والشروح",
+        category: "منصات الكتب",
+        externalUrl: "",
+        imageKey: "none",
+        status: "published",
+        featured: true,
+        summary: "منصة معرفية متخصصة تضم أمهات المصادر العلمية.",
+        ownerId: state.user.uid,
+        createdAt: now,
+        updatedAt: now
+      });
+      batch.set(doc(db, "content_entries", "ent_pub_1"), {
+        entryKind: "publication",
+        title: "مدخل إلى مناهج البحث التراثي",
+        slug: "intro-heritage-research",
+        subtitle: "تأليف: د. عبد الله الحسيني",
+        category: "أبحاث ومؤلفات",
+        externalUrl: "",
+        imageKey: "workspace",
+        status: "published",
+        featured: true,
+        summary: "كتاب منهجي يشرح قواعد التحقيق والتوثيق العلمي.",
+        ownerId: state.user.uid,
+        createdAt: now,
+        updatedAt: now
+      });
+      await batch.commit();
+      await writeAudit("create", "إدارة المحتوى", "تهيئة بيانات تجريبية", "إضافة سجلات البداية");
+      state.statusMsg = "تمت تهيئة البيانات التجريبية بنجاح.";
+      await loadAll();
+    }
+
     async function purgeCache() {
       if (!state.user) return;
       const nextVer = ((state.settings && state.settings.cacheVersion) || 1) + 1;
@@ -378,16 +462,20 @@ export function buildStandaloneDashboardHtml(): string {
     }
 
     window.__doSignIn = async function () {
+      if (state.signingIn) return;
+      state.signingIn = true;
       state.authError = "";
       render();
       try {
         await signInWithPopup(auth, provider);
       } catch (err) {
         if (err && err.code === "auth/unauthorized-domain") {
-          state.authError = "النطاق الحالي (" + window.location.hostname + ") غير مضاف في Firebase Authentication -> Settings -> Authorized domains.";
+          state.authError = "النطاق (" + window.location.hostname + ") غير مضاف في Firebase Console -> Authentication -> Settings -> Authorized domains.";
         } else {
           state.authError = (err && err.message) || "تعذر تسجيل الدخول.";
         }
+      } finally {
+        state.signingIn = false;
         render();
       }
     };
@@ -398,12 +486,19 @@ export function buildStandaloneDashboardHtml(): string {
 
     window.__nav = function (id) {
       state.section = id;
+      state.mobileMenu = false;
       state.statusMsg = "";
+      render();
+    };
+
+    window.__toggleMobile = function () {
+      state.mobileMenu = !state.mobileMenu;
       render();
     };
 
     window.__refresh = function () { loadAll(); };
     window.__purge = function () { purgeCache(); };
+    window.__seed = function () { seedDemo(); };
 
     window.__addEntry = async function (e) {
       e.preventDefault();
@@ -516,31 +611,68 @@ export function buildStandaloneDashboardHtml(): string {
       };
 
       if (state.section === "overview") {
+        const isEmpty = state.entries.length === 0 && state.inquiries.length === 0;
         return \`
           <div class="space-y-6">
             <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0B3B35] p-6 text-white">
               <div>
                 <p class="text-xs font-semibold text-[#E5B84B]">أهلاً بك في لوحة الإدارة</p>
                 <h1 class="mt-1 text-2xl font-bold">\${esc(s.siteName || "إدارة بوابة المحتوى والمعرفة")}</h1>
-                <p class="mt-1 text-sm text-emerald-100/80">نظام التحديث التلقائي مفعل (إصدار الكاش #\${esc(s.cacheVersion || 1)})</p>
+                <p class="mt-1 text-sm text-emerald-100/80">منظومة إدارة المحتوى والكتّاب والمؤلفات والدروس — نظام التحديث التلقائي مفعل (إصدار الكاش #\${esc(s.cacheVersion || 1)})</p>
               </div>
-              <button onclick="__purge()" class="rounded-xl bg-[#E5B84B] px-5 py-2.5 text-xs font-bold text-[#0B3B35]">تفريغ الكاش وتحديث الموقع</button>
+              <div class="flex flex-wrap gap-2">
+                \${isEmpty ? '<button onclick="__seed()" class="rounded-xl border border-emerald-300/30 bg-emerald-900/50 px-4 py-2.5 text-xs font-semibold text-white">تهيئة بيانات تجريبية</button>' : ""}
+                <button onclick="__purge()" class="rounded-xl bg-[#E5B84B] px-5 py-2.5 text-xs font-bold text-[#0B3B35]">تفريغ الكاش وتحديث الموقع</button>
+              </div>
             </div>
+
             <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
               \${[
-                ["الأقسام والمنصات", counts.platform, "platform"],
-                ["الكتّاب والمحاضرون", counts.author, "author"],
-                ["الكتب والمؤلفات", counts.publication, "publication"],
-                ["الدروس والدورات", counts.lesson, "lesson"],
-                ["استفسارات جديدة", counts.unread, "inquiries"],
-                ["زيارات الموقع", counts.visits, "appearance"]
-              ].map(([lbl, val, target]) => \`
+                ["الأقسام والمنصات", counts.platform, "platform", "إدارة المنصات"],
+                ["الكتّاب والمحاضرون", counts.author, "author", "إدارة الكتّاب"],
+                ["الكتب والمؤلفات", counts.publication, "publication", "إدارة الكتب"],
+                ["الدروس والدورات", counts.lesson, "lesson", "إدارة الدروس"],
+                ["استفسارات جديدة", counts.unread, "inquiries", "معالجة الرسائل"],
+                ["زيارات الموقع", counts.visits, "appearance", "إدارة المظهر"]
+              ].map(([lbl, val, target, cta]) => \`
                 <button onclick="__nav('\${target}')" class="rounded-2xl border border-slate-200 bg-white p-4 text-center hover:border-[#0B3B35]">
                   <div class="text-xs text-slate-600">\${lbl}</div>
-                  <div class="my-2 font-mono text-2xl font-bold">\${val}</div>
-                  <div class="text-xs font-semibold text-[#0B3B35]">عرض وإدارة ←</div>
+                  <div class="my-2 font-mono text-2xl font-bold tabular-nums">\${val}</div>
+                  <div class="text-xs font-semibold text-[#0B3B35]">\${cta} ←</div>
                 </button>
               \`).join("")}
+            </div>
+
+            <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div class="rounded-2xl border border-slate-200 bg-white lg:col-span-6">
+                <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                  <h2 class="text-sm font-bold text-slate-900">أحدث الاستفسارات الواردة</h2>
+                  <button onclick="__nav('inquiries')" class="text-xs text-slate-500 hover:text-[#0B3B35]">عرض الكل ←</button>
+                </div>
+                <div class="divide-y divide-slate-100 p-2">
+                  \${state.inquiries.length === 0 ? '<div class="py-10 text-center text-sm text-slate-400">لا توجد رسائل واردة حالياً.</div>' : state.inquiries.slice(0, 4).map(inq => \`
+                    <div class="px-4 py-3">
+                      <div class="text-sm font-semibold text-slate-900">\${esc(inq.subject)}</div>
+                      <div class="text-xs text-slate-500">\${esc(inq.senderName)} · \${esc(inq.message)}</div>
+                    </div>
+                  \`).join("")}
+                </div>
+              </div>
+
+              <div class="rounded-2xl border border-slate-200 bg-white lg:col-span-6">
+                <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                  <h2 class="text-sm font-bold text-slate-900">سجل النشاطات والعمليات الرقابية (Audit Log)</h2>
+                  <button onclick="__nav('audit')" class="text-xs text-slate-500 hover:text-[#0B3B35]">عرض السجل ←</button>
+                </div>
+                <div class="divide-y divide-slate-100 p-2">
+                  \${state.auditLogs.length === 0 ? '<div class="py-10 text-center text-sm text-slate-400">لم يتم تسجيل عمليات إدارية بعد.</div>' : state.auditLogs.slice(0, 4).map(log => \`
+                    <div class="px-4 py-3">
+                      <div class="text-sm font-semibold text-slate-900">[\${esc(log.actionType)}] \${esc(log.title)}</div>
+                      <div class="text-xs text-slate-500">\${esc(log.targetSection)} \${log.details ? "· " + esc(log.details) : ""}</div>
+                    </div>
+                  \`).join("")}
+                </div>
+              </div>
             </div>
           </div>\`;
       }
@@ -581,7 +713,7 @@ export function buildStandaloneDashboardHtml(): string {
               <button type="submit" class="rounded-xl bg-[#0B3B35] px-5 py-2 text-xs font-semibold text-white">إضافة رابط</button>
             </form>
             <div class="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
-              \${state.menus.map(m => \`
+              \${state.menus.length === 0 ? '<div class="p-8 text-center text-sm text-slate-500">لا توجد روابط مضافة.</div>' : state.menus.map(m => \`
                 <div class="flex items-center justify-between p-4 text-sm">
                   <div><strong>\${esc(m.label)}</strong> <span dir="ltr" class="font-mono text-xs text-slate-500">\${esc(m.href)}</span></div>
                   <button data-id="\${esc(m.id)}" data-title="\${esc(m.label)}" onclick="__deleteMenu(this.dataset.id, this.dataset.title)" class="text-xs text-red-600">حذف</button>
@@ -632,6 +764,30 @@ export function buildStandaloneDashboardHtml(): string {
       </div>\`;
     }
 
+    function renderSidebarInner() {
+      const s = state.settings || {};
+      return \`
+        <div>
+          <div class="mb-4 border-b border-emerald-900 pb-4">
+            <div class="font-display font-bold text-base">لوحة الإدارة الذكية</div>
+            <div class="text-xs text-[#E5B84B]">\${esc(s.siteName || "بوابة إدارة المحتوى")}</div>
+          </div>
+          <nav class="space-y-3">
+            \${NAV_GROUPS.map(g => \`
+              <div class="space-y-1">
+                \${g.heading ? '<div class="px-3 pt-1 text-[11px] font-semibold text-emerald-300/70">' + g.heading + '</div>' : ""}
+                \${g.items.map(sec => \`
+                  <button onclick="__nav('\${sec.id}')" class="w-full text-right rounded-xl px-3.5 py-2 text-sm \${state.section === sec.id ? "bg-[#E5B84B] font-bold text-[#0C3B35]" : "text-emerald-100/90 hover:bg-white/10"}">
+                    \${sec.label}
+                  </button>
+                \`).join("")}
+              </div>
+            \`).join("")}
+          </nav>
+        </div>
+        <button onclick="__doSignOut()" class="mt-6 w-full rounded-xl border border-emerald-800 py-2 text-xs text-emerald-100 hover:bg-emerald-900/60">تسجيل الخروج</button>\`;
+    }
+
     function render() {
       const root = document.getElementById("app");
       if (!state.authReady) {
@@ -644,9 +800,11 @@ export function buildStandaloneDashboardHtml(): string {
           <div class="flex min-h-screen items-center justify-center p-6">
             <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8">
               <h1 class="text-2xl font-bold text-[#0C3B35]">لوحة الإدارة الذكية</h1>
-              <p class="mt-2 text-sm text-slate-600">النسخة المستقلة لـ GitHub Pages والمرتبطة مباشرة بقاعدة بيانات Firebase.</p>
-              \${state.authError ? '<div class="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">' + esc(state.authError) + '</div>' : ""}
-              <button onclick="__doSignIn()" class="mt-6 w-full rounded-xl bg-[#0C3B35] px-5 py-3 text-sm font-semibold text-white">تسجيل الدخول بحساب المشرف (Google)</button>
+              <p class="mt-2 text-sm text-slate-600">منصة مركزية مستقلة لإدارة الأقسام والمحتوى والكتّاب والدروس والقوائم.</p>
+              \${state.authError ? '<div class="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-relaxed text-red-700">' + esc(state.authError) + '</div>' : ""}
+              <button onclick="__doSignIn()" \${state.signingIn ? "disabled" : ""} class="mt-6 w-full rounded-xl bg-[#0C3B35] px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                \${state.signingIn ? "جاري فتح نافذة تسجيل الدخول..." : "تسجيل الدخول بحساب المشرف (Google)"}
+              </button>
             </div>
           </div>\`;
         return;
@@ -664,34 +822,29 @@ export function buildStandaloneDashboardHtml(): string {
         return;
       }
 
+      const s = state.settings || {};
+      const previewHref = (s.websiteUrl && s.websiteUrl.trim()) || "./public/site/index.html";
+
       root.innerHTML = \`
         <div class="flex min-h-screen">
-          <aside class="w-64 shrink-0 bg-[#0C3B35] p-4 text-white flex flex-col justify-between">
-            <div>
-              <div class="mb-5 border-b border-emerald-900 pb-4">
-                <div class="font-display font-bold text-base">لوحة الإدارة الذكية</div>
-                <div class="text-xs text-[#E5B84B]">\${esc((state.settings && state.settings.siteName) || "بوابة إدارة المحتوى")}</div>
-              </div>
-              <nav class="space-y-1">
-                \${SECTIONS.map(sec => \`
-                  <button onclick="__nav('\${sec.id}')" class="w-full text-right rounded-xl px-3.5 py-2 text-sm \${state.section === sec.id ? "bg-[#E5B84B] font-bold text-[#0C3B35]" : "text-emerald-100/90 hover:bg-white/10"}">
-                    \${sec.label}
-                  </button>
-                \`).join("")}
-              </nav>
-            </div>
-            <button onclick="__doSignOut()" class="mt-6 w-full rounded-xl border border-emerald-800 py-2 text-xs text-emerald-100">تسجيل الخروج</button>
+          <aside class="hidden lg:flex w-64 shrink-0 bg-[#0C3B35] p-4 text-white flex-col justify-between">
+            \${renderSidebarInner()}
           </aside>
+          \${state.mobileMenu ? '<div class="fixed inset-0 z-50 flex lg:hidden"><div class="w-64 bg-[#0C3B35] p-4 text-white flex flex-col justify-between overflow-y-auto">' + renderSidebarInner() + '</div><button onclick="__toggleMobile()" class="flex-1 bg-slate-950/60"></button></div>' : ""}
           <div class="flex-1 flex flex-col min-w-0">
-            <header class="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-6">
-              <span class="text-sm font-semibold text-[#0C3B35]">\${esc((state.settings && state.settings.siteName) || "بوابة إدارة المحتوى")}</span>
+            <header class="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-5 lg:px-8">
+              <div class="flex items-center gap-3">
+                <button onclick="__toggleMobile()" class="lg:hidden rounded-xl border border-slate-200 px-3 py-1.5 text-xs">القائمة</button>
+                <a href="\${esc(previewHref)}" target="_blank" rel="noopener noreferrer" class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-[#0C3B35]">معاينة الموقع الرئيسي</a>
+                <span class="hidden sm:inline text-xs font-semibold text-slate-700">\${esc(s.siteName || "بوابة إدارة المحتوى")}</span>
+              </div>
               <div class="flex items-center gap-2">
-                <button onclick="__refresh()" class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs">تحديث</button>
-                <button onclick="__purge()" class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">تفريغ الكاش</button>
+                <button onclick="__refresh()" class="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700">تحديث</button>
+                <button onclick="__purge()" class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800">تفريغ الكاش</button>
               </div>
             </header>
-            <main class="p-6 max-w-6xl w-full mx-auto">
-              \${state.statusMsg ? '<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">' + esc(state.statusMsg) + '</div>' : ""}
+            <main class="p-5 lg:p-8 max-w-7xl w-full mx-auto">
+              \${state.statusMsg ? '<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">' + esc(state.statusMsg) + '</div>' : ""}
               \${renderMain()}
             </main>
           </div>
